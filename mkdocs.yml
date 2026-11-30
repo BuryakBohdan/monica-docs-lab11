@@ -1,0 +1,29 @@
+site_name: Monica CRM — База знань та документація
+site_description: Корпоративна документація за підходом Documentation as Code
+theme:
+  name: material
+  language: uk
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - content.code.copy
+
+plugins:
+  - search
+  - mermaid2
+  - git-revision-date-localized:
+      enable_creation_date: true
+      fallback_to_build_date: true
+  - swagger-ui-tag
+
+nav:
+  - Головна (Рівень 1): index.md
+  - Розробникам (Рівень 2):
+      - Посібник та Definition of Done: developer/CONTRIBUTING.md
+  - API Довідник (Рівень 3):
+      - OpenAPI Контракт (Swagger UI): api/index.md
+  - Архітектура (Рівень 4):
+      - System Design Document (SDD): architecture/sdd.md
+      - Infrastructure Specification (ISD): architecture/isd.md
+      - ADR-0001 (Сховище даних): architecture/adr/0001-relational-storage-and-orm.md
+      - ADR-0002 (Action-класи): architecture/adr/0002-action-based-business-operations.md
