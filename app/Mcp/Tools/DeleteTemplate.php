@@ -1,0 +1,51 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mcp\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\Type;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+
+#[Description('Delete a template and all its versions. A template still describing records is refused. The change is written to the account log.')]
+#[IsReadOnly(false)]
+#[IsDestructive]
+#[IsOpenWorld(false)]
+class DeleteTemplate extends Tool
+{
+    use MirrorsAnApiCapability;
+
+    protected string $mirrors = 'api.v1.templates.destroy';
+
+    public function handle(Request $request): Response
+    {
+        $validated = $request->validate([
+            'template' => ['required', 'string'],
+        ]);
+
+        $template = $this->template($request, $validated['template']);
+
+        $answer = $this->answerThroughApi($request, $template->uuid);
+
+        if ($answer->isError()) {
+            return $answer;
+        }
+
+        return Response::text(__('The template is deleted.'));
+    }
+
+    /** @return array<string, Type> */
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'template' => $schema->string()->description('The id of the template, as list-templates gives it.')->required(),
+        ];
+    }
+}

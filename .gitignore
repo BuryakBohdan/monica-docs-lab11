@@ -1,0 +1,45 @@
+*.log
+.DS_Store
+.env
+.env.backup
+.env.production
+.phpactor.json
+.phpunit.result.cache
+/.codex
+/.cursor/
+/.github/screenshots/
+/.idea
+/.nova
+/.phpunit.cache
+/.serena
+/.vscode
+/.zed
+/auth.json
+/node_modules
+/public/build
+/public/hot
+/public/storage
+/storage/*.key
+/storage/meilisearch
+/storage/pail
+/vendor
+__pycache__/
+_ide_helper.php
+Homestead.json
+Homestead.yaml
+Thumbs.db
+app/Scratch.php
+.claude/settings.local.json
+
+# Boost writes rules here; this project keeps them in .claude/rules
+.ai/
+
+# Lerd writes these for the local environment of one machine
+.lerd.yaml
+.php-version
+.env.before_lerd
+.claude/settings.local.json
+
+# Spec Kit Companion writes these for the local GUI and its doctor
+specs/**/.spec-context.json
+specs/**/.trace.jsonl

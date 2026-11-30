@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mcp\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\Type;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+
+#[Description('Read one template of the account: its name, what it describes, whether it is active and which version is published.')]
+#[IsReadOnly]
+#[IsDestructive(false)]
+#[IsOpenWorld(false)]
+class GetTemplate extends Tool
+{
+    use MirrorsAnApiCapability;
+
+    protected string $mirrors = 'api.v1.templates.show';
+
+    public function handle(Request $request): Response
+    {
+        $validated = $request->validate([
+            'template' => ['required', 'string'],
+        ]);
+
+        $template = $this->template($request, $validated['template']);
+
+        return $this->answerThroughApi($request, $template->uuid);
+    }
+
+    /** @return array<string, Type> */
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'template' => $schema->string()->description('The id of the template, as list-templates gives it.')->required(),
+        ];
+    }
+}

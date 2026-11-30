@@ -1,0 +1,234 @@
+import 'instant.page';
+
+import * as Turbo from '@hotwired/turbo';
+import Alpine from 'alpinejs';
+import morph from '@alpinejs/morph';
+import focus from '@alpinejs/focus';
+import anchor from '@alpinejs/anchor';
+import ajax from '@imacrayon/alpine-ajax';
+
+import apiChangelog from './api-changelog';
+import confirmPassword from './confirm-password';
+import contactListColumns from './contact-list-columns';
+import contactMarkdownCopy from './contact-markdown-copy';
+import contactNameEditor from './contact-name-editor';
+import contactSelection from './contact-selection';
+import countryPicker from './country-picker';
+import dashboardTabs from './dashboard-tabs';
+import docsPageActions from './docs-page-actions';
+import fieldReminder from './field-reminder';
+import headerMenu from './header-menu';
+import knowledgeNoteEditor from './knowledge-note-editor';
+import lifeEventPanel from './life-event-panel';
+import lifeEventTypeFields from './life-event-type-fields';
+import mcpDocs from './mcp-docs';
+import mcpToolSearch from './mcp-tool-search';
+import mcpTools from './mcp-tools';
+import passkey from './passkey';
+import portalDocs from './portal-docs';
+import possessionTagPicker from './possession-tag-picker';
+import possessionTypePicker from './possession-type-picker';
+import recordPicker from './record-picker';
+import relationshipForm from './relationship-form';
+import reminderInterval from './reminder-interval';
+import searchShortcut from './search-shortcut';
+import tagInput from './tag-input';
+import timezonePicker from './timezone-picker';
+
+window.Turbo = Turbo;
+
+Turbo.session.drive = false;
+
+// A link Turbo drives is preloaded on hover by Turbo itself, and Turbo cannot reuse what instant.page
+// fetched, so instant.page is told to leave that link alone before its own listeners look at it.
+const leaveTurboLinksToTurbo = (event) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+
+    if (link && Turbo.session.elementIsNavigatable(link)) {
+        link.dataset.noInstant = '';
+    }
+};
+
+window.addEventListener('mouseover', leaveTurboLinksToTurbo, { capture: true, passive: true });
+window.addEventListener('touchstart', leaveTurboLinksToTurbo, { capture: true, passive: true });
+
+// The docs offer each page as Markdown. Turbo would fetch it as a page, get text back, then load it a second time.
+Turbo.config.drive.unvisitableExtensions.add('.md');
+
+Alpine.data('apiChangelog', apiChangelog);
+Alpine.data('carddavDocs', (options) => mcpDocs({ ...options, endpoint: '/dav' }));
+Alpine.data('confirmPassword', confirmPassword);
+Alpine.data('contactNameEditor', contactNameEditor);
+Alpine.data('contactSelection', contactSelection);
+Alpine.data('countryPicker', countryPicker);
+Alpine.data('contactListColumns', contactListColumns);
+Alpine.data('dashboardTabs', dashboardTabs);
+Alpine.data('contactMarkdownCopy', contactMarkdownCopy);
+Alpine.data('docsPageActions', docsPageActions);
+Alpine.data('fieldReminder', fieldReminder);
+Alpine.data('headerMenu', headerMenu);
+Alpine.data('knowledgeNoteEditor', knowledgeNoteEditor);
+Alpine.data('lifeEventPanel', lifeEventPanel);
+Alpine.data('lifeEventTypeFields', lifeEventTypeFields);
+Alpine.data('mcpDocs', mcpDocs);
+Alpine.data('mcpToolSearch', mcpToolSearch);
+Alpine.data('mcpTools', mcpTools);
+Alpine.data('passkey', passkey);
+Alpine.data('portalDocs', portalDocs);
+Alpine.data('possessionTagPicker', possessionTagPicker);
+Alpine.data('possessionTypePicker', possessionTypePicker);
+Alpine.data('recordPicker', recordPicker);
+Alpine.data('relationshipForm', relationshipForm);
+Alpine.data('reminderInterval', reminderInterval);
+Alpine.data('searchShortcut', searchShortcut);
+Alpine.data('tagInput', tagInput);
+Alpine.data('timezonePicker', timezonePicker);
+
+window.Alpine = Alpine;
+
+Alpine.plugin(morph);
+Alpine.plugin(ajax);
+
+Alpine.plugin(focus);
+
+Alpine.plugin(anchor);
+
+ajax.configure({ mergeStrategy: 'morph' });
+
+window.oversizedFiles = (fileList, maxKilobytes) =>
+    Array.from(fileList ?? []).filter((file) => file.size > maxKilobytes * 1024);
+
+window.keepAcceptedFiles = (input, maxKilobytes, maxCount) => {
+    const kept = new DataTransfer();
+    const refused = [];
+
+    Array.from(input.files ?? []).forEach((file) => {
+        if (file.size > maxKilobytes * 1024) {
+            refused.push({ name: file.name, reason: 'size' });
+
+            return;
+        }
+
+        if (kept.files.length >= maxCount) {
+            refused.push({ name: file.name, reason: 'count' });
+
+            return;
+        }
+
+        kept.items.add(file);
+    });
+
+    input.files = kept.files;
+
+    return refused;
+};
+
+window.slugify = (value) =>
+    (value ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 64);
+
+window.copyText = async (text) => {
+    if (window.isSecureContext && navigator.clipboard) {
+        try {
+            await navigator.clipboard.writeText(text);
+
+            return true;
+        } catch {
+        }
+    }
+
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '0';
+    area.style.opacity = '0';
+
+    document.body.appendChild(area);
+    area.select();
+
+    let copied = false;
+
+    try {
+        copied = document.execCommand('copy');
+    } catch {
+        copied = false;
+    }
+
+    document.body.removeChild(area);
+
+    return copied;
+};
+
+Alpine.data('sortableRows', () => ({
+    draggingId: null,
+    hoveringId: null,
+
+    start(event, id) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', String(id));
+        this.draggingId = id;
+    },
+
+    over(event, id) {
+        event.dataTransfer.dropEffect = 'move';
+        this.hoveringId = id;
+    },
+
+    stop() {
+        this.draggingId = null;
+        this.hoveringId = null;
+    },
+
+    drop(event, targetId) {
+        const draggedId = this.draggingId;
+        const rows = event.currentTarget.closest('[data-sortable]');
+        this.stop();
+
+        if (! draggedId || draggedId === targetId || ! rows) {
+            return;
+        }
+
+        const ids = Array.from(rows.querySelectorAll('[data-row-id]'))
+            .filter((row) => row.parentElement.closest('[data-sortable]') === rows)
+            .map((row) => Number(row.dataset.rowId));
+        const from = ids.indexOf(draggedId);
+        const to = ids.indexOf(targetId);
+
+        if (from < 0 || to < 0) {
+            return;
+        }
+
+        const form = rows.querySelector(`[data-position-form="${draggedId}"]`);
+        form.querySelector('input[name="position"]').value = to > from ? to : to + 1;
+        form.requestSubmit();
+    },
+}));
+
+Alpine.store('theme', {
+    dark: document.documentElement.classList.contains('dark'),
+
+    set(dark) {
+        this.dark = dark;
+        document.documentElement.classList.toggle('dark', dark);
+
+        try {
+            localStorage.setItem('theme', dark ? 'dark' : 'light');
+        } catch (e) {
+        }
+    },
+
+    toggle() {
+        this.set(! this.dark);
+    },
+});
+
+// Started at once rather than on turbo:load, which only fires once every image has loaded. Alpine
+// watches the document, so it also sets up the body a Turbo visit swaps in.
+Alpine.start();

@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mcp\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\Type;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+
+#[Description('Read one list of a vault\'s Knowledge: its title, its description, its columns in order, and its items. Each item holds its texts keyed by the id of their column. A blank cell is left out.')]
+#[IsReadOnly]
+#[IsDestructive(false)]
+#[IsOpenWorld(false)]
+class GetKnowledgeList extends Tool
+{
+    use MirrorsAnApiCapability;
+
+    protected string $mirrors = 'api.v1.knowledge.lists.show';
+
+    public function handle(Request $request): Response
+    {
+        $validated = $request->validate([
+            'vault' => ['required', 'string'],
+            'list' => ['required', 'string'],
+        ]);
+
+        $vault = $this->vault($request, $validated['vault']);
+        $list = $this->knowledgeList($vault, $validated['list']);
+
+        return $this->answerThroughApi($request, $vault->uuid, $list->uuid);
+    }
+
+    /** @return array<string, Type> */
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'vault' => $schema->string()->description('The id of the vault, as list-vaults gives it.')->required(),
+            'list' => $schema->string()->description('The id of the list, as list-knowledge gives it.')->required(),
+        ];
+    }
+}

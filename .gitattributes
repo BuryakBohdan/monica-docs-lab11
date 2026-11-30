@@ -1,0 +1,19 @@
+* text=auto eol=lf
+*.vcf -text eol=crlf
+
+*.blade.php diff=html
+*.css diff=css linguist-vendored
+*.html diff=html
+*.md diff=markdown
+*.php diff=php
+*.js linguist-vendored
+
+/.claude export-ignore
+/.github export-ignore
+/.specify export-ignore
+/.vscode export-ignore
+/tests export-ignore
+.gitattributes export-ignore
+.gitignore export-ignore
+.mcp.json export-ignore
+CHANGELOG.md export-ignore

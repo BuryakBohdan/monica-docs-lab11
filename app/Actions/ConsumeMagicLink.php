@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions;
+
+use App\Enums\SignInMethodEnum;
+use App\Enums\UserActionEnum;
+use App\Jobs\CheckLastLogin;
+use App\Jobs\LogUserAction;
+use App\Models\MagicLink;
+use App\Models\User;
+use App\Notifications\NewLoginDetected;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+
+/**
+ * Spend a magic link and sign its owner in. The email announcing the sign in waits for the two
+ * factor challenge when the owner has one.
+ */
+class ConsumeMagicLink
+{
+    private MagicLink $magicLink;
+
+    private User $user;
+
+    public function __construct(
+        private readonly string $token,
+        private readonly ?string $ip = null,
+    ) {}
+
+    public function execute(): User
+    {
+        $this->validate();
+        $this->burn();
+        $this->stamp();
+        $this->notify();
+        $this->log();
+
+        return $this->user;
+    }
+
+    private function validate(): void
+    {
+        $magicLink = MagicLink::query()
+            ->with('user')
+            ->where('token', hash('sha256', $this->token))
+            ->firstOrFail();
+
+        if (! $magicLink->isUsable()
+            || ! $magicLink->user->is_active
+            || ! hash_equals($magicLink->token, hash('sha256', $this->token))) {
+            throw new ModelNotFoundException('Magic link not found');
+        }
+
+        $this->magicLink = $magicLink;
+        $this->user = $magicLink->user;
+    }
+
+    private function burn(): void
+    {
+        $burned = MagicLink::query()
+            ->whereKey($this->magicLink->id)
+            ->whereNull('used_at')
+            ->update(['used_at' => now()]);
+
+        if ($burned !== 1) {
+            throw new ModelNotFoundException('Magic link not found');
+        }
+    }
+
+    private function stamp(): void
+    {
+        $this->user->last_login_at = now();
+        $this->user->save();
+
+        CheckLastLogin::dispatch(
+            user: $this->user,
+            ip: $this->ip ?? '',
+        )->onQueue('low');
+    }
+
+    private function notify(): void
+    {
+        if ($this->user->usesTwoFactorAuthentication()) {
+            return;
+        }
+
+        $this->user->notify(new NewLoginDetected(
+            ip: $this->ip ?? '',
+            method: SignInMethodEnum::EmailLink,
+        ));
+    }
+
+    private function log(): void
+    {
+        LogUserAction::dispatch(
+            account: $this->user->account,
+            user: $this->user,
+            action: UserActionEnum::UserLogin,
+        );
+    }
+}

@@ -1,0 +1,433 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Actions;
+
+use App\Actions\CreateLifeEvent;
+use App\Enums\FieldTypeEnum;
+use App\Enums\LifeEventSourceEnum;
+use App\Enums\UserActionEnum;
+use App\Exceptions\LifeEventTypeIsNotAvailable;
+use App\Jobs\LogUserAction;
+use App\Models\Contact;
+use App\Models\Group;
+use App\Models\LifeEvent;
+use App\Models\StructureVersionSection;
+use App\Models\User;
+use App\Models\Vault;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class CreateLifeEventTest extends TestCase
+{
+    use RefreshDatabase;
+
+    #[Test]
+    public function it_records_a_life_event_with_everybody_who_was_there(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $jim = $this->contactOn($vault, 'Jim');
+        $pam = $this->contactOn($vault, 'Pam');
+        $lifeEventType = $this->lifeEventTypeAsking($user, 'Move');
+
+        $lifeEvent = new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $jim,
+            lifeEventType: $lifeEventType,
+            happenedOn: CarbonImmutable::parse('2026-07-03'),
+            title: 'Moved to a house near the office',
+            narrative: 'The one Jim bought for his parents.',
+            location: 'Scranton',
+            durationInMinutes: 240,
+            participants: [$pam],
+        )->execute();
+
+        $this->assertInstanceOf(LifeEvent::class, $lifeEvent);
+        $this->assertDatabaseHas('life_events', [
+            'id' => $lifeEvent->id,
+            'account_id' => $user->account_id,
+            'vault_id' => $vault->id,
+            'life_event_type_id' => $lifeEventType->id,
+            'structure_version_id' => $lifeEventType->structure->published_version_id,
+            'title' => 'Moved to a house near the office',
+            'narrative' => 'The one Jim bought for his parents.',
+            'location' => 'Scranton',
+            'duration_in_minutes' => 240,
+            'date_precision' => 'day',
+            'created_from' => 'contact',
+            'created_by_user_id' => $user->id,
+            'participant_count' => 2,
+        ]);
+        $this->assertDatabaseHas('life_event_participants', ['life_event_id' => $lifeEvent->id, 'participant_id' => $jim->id, 'position' => 0]);
+        $this->assertDatabaseHas('life_event_participants', ['life_event_id' => $lifeEvent->id, 'participant_id' => $pam->id, 'position' => 1]);
+        $this->assertEquals(1, $lifeEventType->structure->publishedVersion->refresh()->record_count);
+
+        Queue::assertPushedOn('low', LogUserAction::class, fn (LogUserAction $job): bool => $job->action === UserActionEnum::LifeEventCreation);
+    }
+
+    #[Test]
+    public function it_records_where_the_life_event_was_written(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $michael = $this->contactOn($vault, 'Michael');
+
+        $lifeEvent = new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $michael,
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Promotion'),
+            happenedOn: CarbonImmutable::parse('2026-10-11'),
+            createdFrom: LifeEventSourceEnum::Dashboard,
+        )->execute();
+
+        $this->assertDatabaseHas('life_events', [
+            'id' => $lifeEvent->id,
+            'created_from' => 'dashboard',
+        ]);
+    }
+
+    #[Test]
+    public function it_saves_the_custom_fields_of_its_type(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $dwight = $this->contactOn($vault, 'Dwight');
+        $lifeEventType = $this->lifeEventTypeAsking($user, 'Harvest', ['Crop' => FieldTypeEnum::Text]);
+        $crop = StructureVersionSection::query()
+            ->where('structure_version_id', $lifeEventType->structure->published_version_id)
+            ->firstOrFail()
+            ->sectionVersion->fields->firstOrFail();
+
+        $lifeEvent = new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $dwight,
+            lifeEventType: $lifeEventType,
+            happenedOn: CarbonImmutable::parse('2026-09-01'),
+            values: [$crop->id => 'Beets'],
+        )->execute();
+
+        $this->assertDatabaseHas('field_values', [
+            'valuable_type' => LifeEvent::class,
+            'valuable_id' => $lifeEvent->id,
+            'field_id' => $crop->id,
+            'value_string' => 'Beets',
+        ]);
+    }
+
+    #[Test]
+    public function it_records_where_it_was_written_from(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+
+        $lifeEvent = new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $this->contactOn($vault, 'Kevin'),
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Chili day'),
+            happenedOn: CarbonImmutable::parse('2026-09-01'),
+            createdFrom: LifeEventSourceEnum::Api,
+        )->execute();
+
+        $this->assertDatabaseHas('life_events', ['id' => $lifeEvent->id, 'created_from' => 'api']);
+    }
+
+    #[Test]
+    public function it_counts_the_life_event_for_every_participant(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $jim = $this->contactOn($vault, 'Jim');
+        $pam = $this->contactOn($vault, 'Pam');
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $jim,
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Wedding'),
+            happenedOn: CarbonImmutable::parse('2026-10-10'),
+            participants: [$pam],
+        )->execute();
+
+        foreach ([$jim, $pam] as $person) {
+            $person->refresh();
+
+            $this->assertEquals(1, $person->life_event_count);
+            $this->assertEquals('2026-10-10', $person->last_life_event_at?->toDateString());
+            $this->assertEquals('2026-10-10', $person->last_interaction_at?->toDateString());
+        }
+    }
+
+    #[Test]
+    public function it_leaves_a_later_last_life_event_alone(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $jim = $this->contactOn($vault, 'Jim');
+        $jim->forceFill(['last_life_event_at' => '2026-09-01 00:00:00'])->saveQuietly();
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $jim,
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Prank'),
+            happenedOn: CarbonImmutable::parse('2026-02-14'),
+        )->execute();
+
+        $this->assertEquals('2026-09-01', $jim->refresh()->last_life_event_at?->toDateString());
+        $this->assertEquals(1, $jim->life_event_count);
+    }
+
+    #[Test]
+    public function it_lists_a_participant_once(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $jim = $this->contactOn($vault, 'Jim');
+
+        $lifeEvent = new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $jim,
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Call'),
+            happenedOn: CarbonImmutable::parse('2026-03-01'),
+            participants: [$jim],
+        )->execute();
+
+        $this->assertEquals(1, $lifeEvent->participant_count);
+        $this->assertEquals(1, $jim->refresh()->life_event_count);
+    }
+
+    #[Test]
+    public function it_refuses_a_participant_of_another_vault(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $stamford = Vault::factory()->create(['account_id' => $user->account_id]);
+
+        $this->expectException(ModelNotFoundException::class);
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $this->contactOn($vault, 'Jim'),
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Meeting'),
+            happenedOn: CarbonImmutable::parse('2026-03-01'),
+            participants: [$this->contactOn($stamford, 'Karen')],
+        )->execute();
+    }
+
+    #[Test]
+    public function it_refuses_a_type_of_another_account(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+
+        $this->expectException(ModelNotFoundException::class);
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $this->contactOn($vault, 'Jim'),
+            lifeEventType: $this->lifeEventTypeAsking(User::factory()->create(), 'Merger'),
+            happenedOn: CarbonImmutable::parse('2026-03-01'),
+        )->execute();
+    }
+
+    #[Test]
+    public function it_refuses_a_type_that_can_no_longer_be_chosen(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $lifeEventType = $this->lifeEventTypeAsking($user, 'Fun run');
+        $lifeEventType->update(['is_active' => false]);
+
+        $this->expectException(LifeEventTypeIsNotAvailable::class);
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $this->contactOn($vault, 'Michael'),
+            lifeEventType: $lifeEventType,
+            happenedOn: CarbonImmutable::parse('2026-03-01'),
+        )->execute();
+    }
+
+    #[Test]
+    public function it_records_the_group_the_life_event_belongs_to(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $group = Group::factory()->create(['account_id' => $user->account_id, 'vault_id' => $vault->id, 'name' => 'Party planning committee']);
+        $angela = $this->contactOn($vault, 'Angela');
+        $phyllis = $this->contactOn($vault, 'Phyllis');
+
+        $lifeEvent = new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $angela,
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Party'),
+            happenedOn: CarbonImmutable::parse('2026-10-31'),
+            title: 'Halloween party',
+            participants: [$phyllis],
+            createdFrom: LifeEventSourceEnum::Group,
+            group: $group,
+        )->execute();
+
+        $this->assertDatabaseHas('life_events', [
+            'id' => $lifeEvent->id,
+            'group_id' => $group->id,
+            'created_from' => 'group',
+            'participant_count' => 2,
+        ]);
+    }
+
+    #[Test]
+    public function it_leaves_the_group_empty_when_none_is_given(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+
+        $lifeEvent = new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $this->contactOn($vault, 'Kevin'),
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Chili'),
+            happenedOn: CarbonImmutable::parse('2026-10-31'),
+        )->execute();
+
+        $this->assertNull($lifeEvent->group_id);
+    }
+
+    #[Test]
+    public function it_refuses_a_group_of_another_vault(): void
+    {
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $otherVault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $group = Group::factory()->create(['account_id' => $user->account_id, 'vault_id' => $otherVault->id]);
+
+        $this->expectException(ModelNotFoundException::class);
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $this->contactOn($vault, 'Oscar'),
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Party'),
+            happenedOn: CarbonImmutable::parse('2026-10-31'),
+            group: $group,
+        )->execute();
+    }
+
+    #[Test]
+    public function it_leaves_last_in_touch_alone_for_a_type_that_does_not_update_it(): void
+    {
+        Queue::fake();
+        $this->travelTo(CarbonImmutable::parse('2026-11-20'));
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $jim = $this->contactOn($vault, 'Jim');
+        $move = $this->lifeEventTypeAsking($user, 'Move');
+        $move->update(['updates_last_in_touch' => false]);
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $jim,
+            lifeEventType: $move,
+            happenedOn: CarbonImmutable::parse('2026-11-02'),
+        )->execute();
+
+        $this->assertNull($jim->refresh()->last_interaction_at);
+        $this->assertEquals('2026-11-02', $jim->last_life_event_at?->toDateString());
+    }
+
+    #[Test]
+    public function it_leaves_last_in_touch_alone_for_a_life_event_still_to_come(): void
+    {
+        Queue::fake();
+        $this->travelTo(CarbonImmutable::parse('2026-11-20'));
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $jim = $this->contactOn($vault, 'Jim');
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $jim,
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Meal'),
+            happenedOn: CarbonImmutable::parse('2026-11-27'),
+        )->execute();
+
+        $this->assertNull($jim->refresh()->last_interaction_at);
+    }
+
+    #[Test]
+    public function it_keeps_a_later_last_in_touch_when_an_older_life_event_is_recorded(): void
+    {
+        Queue::fake();
+        $this->travelTo(CarbonImmutable::parse('2026-11-20'));
+
+        $user = User::factory()->create();
+        $vault = Vault::factory()->create(['account_id' => $user->account_id]);
+        $jim = $this->contactOn($vault, 'Jim');
+        $jim->update(['last_interaction_at' => '2026-11-03']);
+
+        new CreateLifeEvent(
+            user: $user,
+            vault: $vault,
+            contact: $jim,
+            lifeEventType: $this->lifeEventTypeAsking($user, 'Call'),
+            happenedOn: CarbonImmutable::parse('2026-10-01'),
+        )->execute();
+
+        $this->assertEquals('2026-11-03', $jim->refresh()->last_interaction_at?->toDateString());
+    }
+
+    private function contactOn(Vault $vault, string $firstName): Contact
+    {
+        return Contact::factory()->create([
+            'account_id' => $vault->account_id,
+            'vault_id' => $vault->id,
+            'first_name' => $firstName,
+            'life_event_count' => 0,
+            'last_life_event_at' => null,
+            'last_interaction_at' => null,
+        ]);
+    }
+}

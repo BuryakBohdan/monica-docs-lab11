@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Mcp\Tools;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\Type;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+
+#[Description('Delete a field from a section of a draft of a template. The change is written to the account log.')]
+#[IsReadOnly(false)]
+#[IsDestructive]
+#[IsOpenWorld(false)]
+class DeleteTemplateField extends Tool
+{
+    use MirrorsAnApiCapability;
+
+    protected string $mirrors = 'api.v1.templates.versions.sections.fields.destroy';
+
+    public function handle(Request $request): Response
+    {
+        $validated = $request->validate([
+            'template' => ['required', 'string'],
+            'version' => ['required', 'integer', 'min:1'],
+            'section' => ['required', 'string'],
+            'field' => ['required', 'string'],
+        ]);
+
+        $template = $this->template($request, $validated['template']);
+        $version = $this->version($template, (int) $validated['version']);
+        $row = $this->section($version, $validated['section']);
+        $field = $this->field($row->sectionVersion, $validated['field']);
+
+        $answer = $this->answerThroughApi($request, $template->uuid, (string) $version->version_number, (string) $row->id, (string) $field->id);
+
+        if ($answer->isError()) {
+            return $answer;
+        }
+
+        return Response::text(__('The field is deleted.'));
+    }
+
+    /** @return array<string, Type> */
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'template' => $schema->string()->description('The id of the template, as list-templates gives it.')->required(),
+            'version' => $schema->integer()->description('The number of the draft, as create-template-draft gives it.')->required(),
+            'section' => $schema->string()->description('The id of the section in that version, as get-template-version gives it.')->required(),
+            'field' => $schema->string()->description('The id of the field, as get-template-version gives it.')->required(),
+        ];
+    }
+}
