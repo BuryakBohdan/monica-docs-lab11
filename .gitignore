@@ -43,3 +43,5 @@ app/Scratch.php
 # Spec Kit Companion writes these for the local GUI and its doctor
 specs/**/.spec-context.json
 specs/**/.trace.jsonl
+sdk-client/
+openapitools.json

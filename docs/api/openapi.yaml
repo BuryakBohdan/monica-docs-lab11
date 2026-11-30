@@ -1,0 +1,205 @@
+openapi: 3.0.3
+info:
+  title: Monica CRM Reminders API
+  version: 1.2.0
+  description: Контракт управління нагадуваннями про контакти за підходом API-first.
+servers:
+  - url: https://demo.monicahq.com/api
+    description: Демонстраційний сервер API
+paths:
+  /reminders:
+    get:
+      summary: Отримати список нагадувань
+      description: Повертає перелік активних нагадувань поточного користувача.
+      operationId: listReminders
+      responses:
+        '200':
+          description: Успішне отримання списку нагадувань
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Reminder'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      summary: Створити нове нагадування
+      description: Створює нове регулярне або разове нагадування для вказаного контакту.
+      operationId: createReminder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReminderRequest'
+      responses:
+        '201':
+          description: Нагадування успішно створено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reminder'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /reminders/{reminderId}/snooze:
+    post:
+      summary: Відкласти нагадування (SnoozeReminder)
+      description: Відкладає спрацювання існуючого нагадування на вказану кількість хвилин.
+      operationId: snoozeReminder
+      parameters:
+        - name: reminderId
+          in: path
+          required: true
+          description: Унікальний ідентифікатор нагадування
+          schema:
+            type: integer
+            example: 42
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnoozeReminderRequest'
+      responses:
+        '200':
+          description: Нагадування успішно відкладено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnoozeReminderResponse'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    Reminder:
+      type: object
+      required:
+        - id
+        - contact_id
+        - title
+        - frequency_type
+      properties:
+        id:
+          type: integer
+          example: 42
+        contact_id:
+          type: integer
+          example: 105
+        title:
+          type: string
+          example: Привітати з днем народження
+        frequency_type:
+          type: string
+          enum: [one_time, week, month, year]
+          example: year
+      example:
+        id: 42
+        contact_id: 105
+        title: Привітати з днем народження
+        frequency_type: year
+
+    CreateReminderRequest:
+      type: object
+      required:
+        - contact_id
+        - title
+        - frequency_type
+      properties:
+        contact_id:
+          type: integer
+          example: 105
+        title:
+          type: string
+          example: Зателефонувати щодо проєкту
+        frequency_type:
+          type: string
+          enum: [one_time, week, month, year]
+          example: month
+      example:
+        contact_id: 105
+        title: Зателефонувати щодо проєкту
+        frequency_type: month
+
+    SnoozeReminderRequest:
+      type: object
+      required:
+        - minutes
+      properties:
+        minutes:
+          type: integer
+          minimum: 5
+          example: 30
+      example:
+        minutes: 30
+
+    SnoozeReminderResponse:
+      type: object
+      required:
+        - reminder_id
+        - snoozed_for_minutes
+        - status
+      properties:
+        reminder_id:
+          type: integer
+          example: 42
+        snoozed_for_minutes:
+          type: integer
+          example: 30
+        status:
+          type: string
+          enum: [snoozed]
+          example: snoozed
+      example:
+        reminder_id: 42
+        snoozed_for_minutes: 30
+        status: snoozed
+
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: Передані некоректні параметри запиту
+      example:
+        code: VALIDATION_ERROR
+        message: Передані некоректні параметри запиту
+
+  responses:
+    UnauthorizedError:
+      description: Помилка автентифікації клієнта
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFoundError:
+      description: Запитаний ресурс не знайдено
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: Помилка валідації вхідних даних
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalServerError:
+      description: Внутрішня помилка сервера
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
