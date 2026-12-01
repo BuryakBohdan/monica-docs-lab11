@@ -1,0 +1,33 @@
+service: monica-reminders
+owner: "@BuryakBohdan"
+window_days: 30
+calendar_minutes: 43200
+
+slis:
+  - name: api_availability
+    description: "Частка успішних HTTP-відповідей (не 5xx) для ендпоінтів /api/reminders за вікно 30 днів"
+    metric_source: "sum(rate(http_requests_total{service=\"reminders\",code!~\"5..\"}[30d])) / sum(rate(http_requests_total{service=\"reminders\"}[30d]))"
+    slo_target: 99.5
+    sla_commitment: 99.0
+    reliability_buffer_percent: 0.5
+    error_budget_minutes: 216.0
+
+  - name: api_latency_p95
+    description: "Частка запитів до /api/reminders із часом відповіді p95 < 300 мс за вікно 30 днів"
+    metric_source: "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service=\"reminders\"}[30d])) by (le)) < 0.3"
+    slo_target: 99.0
+    sla_commitment: 98.0
+    reliability_buffer_percent: 1.0
+    error_budget_minutes: 432.0
+
+  - name: reminder_jobs_success
+    description: "Частка фонових задач відправки нагадувань, завершених без помилок у черзі"
+    metric_source: "sum(rate(laravel_queue_jobs_processed_total{status=\"success\"}[30d])) / sum(rate(laravel_queue_jobs_processed_total[30d]))"
+    slo_target: 99.8
+    sla_commitment: 99.5
+    reliability_buffer_percent: 0.3
+    error_budget_minutes: 86.4
+
+error_budget_policy:
+  burn_rate_warning: "При витраті > 50% бюджету помилок за половину вікна — обовʼязкове ревʼю SRE для всіх змін."
+  change_freeze_trigger: "При вичерпанні 100% Error Budget (0 хв залишку) вводиться режим Change Freeze: блокуються всі фіча-релізи та нормальні RFC, дозволені лише термінові виправлення (Emergency RFC) для відновлення стабільності."

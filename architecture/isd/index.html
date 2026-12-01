@@ -66,7 +66,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#infrastructure-specification-document-isd" class="md-skip">
+        <a href="#infrastructure-specification-document-isd-monica-crm" class="md-skip">
           Перейти до змісту
         </a>
       
@@ -787,14 +787,30 @@
 
 
 
-<h1 id="infrastructure-specification-document-isd">Infrastructure Specification Document (ISD)</h1>
+<h1 id="infrastructure-specification-document-isd-monica-crm">Infrastructure Specification Document (ISD) — Monica CRM</h1>
 <h1 id="ops-architecture">ops #architecture</h1>
-<p>Звʼязки: [[sdd]], [[CONTRIBUTING]].</p>
-<h2 id="_1">Середовища та відновлення</h2>
+<h2 id="1">1. Середовища та порядок розгортання</h2>
 <ul>
-<li>Середовища: dev, test/CI, production.</li>
-<li>Змінні: APP_ENV, APP_DEBUG, APP_URL, DB_HOST, REDIS_HOST.</li>
-<li>RTO: &lt;= 2 год, RPO: &lt;= 24 год.</li>
+<li>Середовища: <code>dev</code> (локальний Docker), <code>staging</code> (перевірка міграцій), <code>production</code>.</li>
+<li>Розгортання релізу:</li>
+<li><code>git fetch --tags &amp;&amp; git checkout &lt;release-tag&gt;</code></li>
+<li><code>composer install --no-dev --optimize-autoloader</code></li>
+<li><code>php artisan migrate --force</code> (згідно з <code>CHANGELOG.md</code>)</li>
+<li><code>php artisan config:cache &amp;&amp; php artisan route:cache &amp;&amp; php artisan queue:restart</code></li>
+<li>Health-перевірка: <code>curl -f http://localhost/api/reminders</code> (очікується HTTP 200/401, не 5xx).</li>
+</ul>
+<h2 id="2-rtorpo">2. Відновлення після відмови та RTO/RPO</h2>
+<ul>
+<li>Порядок підняття сервісів (за графом залежностей): 1) MySQL/MariaDB -&gt; 2) Redis -&gt; 3) PHP-FPM/Nginx -&gt; 4) Laravel Queue Worker.</li>
+<li><strong>RTO (Recovery Time Objective):</strong> &lt;= 60 хвилин (15 хв виявлення + 30 хв розгортання дампу БД + 15 хв прогрів кешу і перевірка).</li>
+<li><strong>RPO (Recovery Point Objective):</strong> &lt;= 24 години для повних добових знімків або &lt;= 15 хвилин при увімкненому binlog.</li>
+</ul>
+<h2 id="3-3-2-1-restore-drill">3. Політика резервного копіювання (Правило 3-2-1) та Restore Drill</h2>
+<ul>
+<li>Обсяг: дамп реляційної БД MySQL (<code>users</code>, <code>vaults</code>, <code>contacts</code>, <code>reminders</code>) та <code>.env</code> конфігурації.</li>
+<li>Розклад та зберігання (retention): щоденні повні бекапи о 02:00 UTC (зберігаються 14 днів), щотижневі архіви (зберігаються 90 днів). Шифрування: AES-256 (<code>gpg --symmetric</code>).</li>
+<li>Правило 3-2-1: 3 копії даних (жива БД + локальний NVMe-снепшот + обʼєктне сховище S3), 2 різних типи носіїв (блочний диск + обʼєктне сховище), 1 копія поза основним майданчиком (інший регіон S3).</li>
+<li>Процедура Restore Drill (раз на квартал на staging): розшифрувати архів -&gt; розгорнути у тестову БД <code>monica_restore_test</code> -&gt; запустити <code>php artisan migrate:status</code> та вибірку контрольних контактів/нагадувань -&gt; зафіксувати фактичний час відновлення в журналі.</li>
 </ul>
 
 
@@ -818,7 +834,7 @@
     <span class="md-icon" title="Востаннє оновлено">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="30 листопада 2026 р. 10:06:56 UTC">30 листопада 2026 р.</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="1 грудня 2026 р. 10:30:40 UTC">1 грудня 2026 р.</span>
   </span>
 
     
