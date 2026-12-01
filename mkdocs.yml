@@ -25,6 +25,13 @@ nav:
   - Архітектура (Рівень 4):
       - System Design Document (SDD): architecture/sdd.md
       - Infrastructure Specification (ISD): architecture/isd.md
+      - Legacy-модуль (SendReminders): architecture/legacy-reminder-scheduler.md
       - ADR-0000 (Застаріле рішення): architecture/adr/0000-legacy-monolith-controllers.md
       - ADR-0001 (Сховище даних): architecture/adr/0001-relational-storage-and-orm.md
       - ADR-0002 (Action-класи): architecture/adr/0002-action-based-business-operations.md
+  - Експлуатація та SRE (ЛР №12):
+      - Runbook RB-001 (Черга нагадувань): runbooks/RB-001.md
+      - Управління змінами (RFC-001 та CCB): operations/RFC-001.md
+      - Інцидент та Post-Mortem (INC-2026-1201): incidents/INC-2026-1201.md
+      - План дій (CAPA-2026-1201): incidents/CAPA-2026-1201.md
+      - SWEBOK Maintenance Plan: maintenance-plan.md
